@@ -14,6 +14,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiParam,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -78,6 +79,20 @@ export class ClienteController {
     description:
       'Permite a un superadministrador obtener la lista de clientes registrados',
   })
+  @ApiResponse({
+    status: 200,
+    description: 'Lista de clientes obtenida con éxito.',
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'No autorizado. El token de acceso es inválido, expiró o no fue provisto en la cabecera.',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Prohibido. El tipo de usuario logueado no posee los privilegios suficientes para ejecutar esta operación.',
+  })
   async getClientes(@Res() res: Response) {
     const respuesta = await this.clienteService.findAll();
 
@@ -93,6 +108,11 @@ export class ClienteController {
   @UseGuards(JwtAuthGuard, TipoUsuarioGuard)
   @SetMetadata('tipo', [TipoUsuario.SUPER_ADMINISTRADOR])
   @ApiBearerAuth()
+  @ApiParam({
+    name: 'id',
+    description: 'ID del cliente a actualizar',
+    required: true,
+  })
   @ApiBody({ type: UpdateClienteDto })
   @ApiResponse({
     status: 200,

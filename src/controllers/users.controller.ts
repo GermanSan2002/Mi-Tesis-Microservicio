@@ -121,7 +121,6 @@ export class UsersController {
   @ApiResponse({
     status: 201,
     description: 'Usuario registrado correctamente.',
-    type: Usuario,
   })
   @ApiResponse({
     status: 409,
@@ -179,6 +178,10 @@ export class UsersController {
     description: 'Usuario verificado exitosamente.',
   })
   @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
+  })
+  @ApiResponse({
     status: 404,
     description: 'Cliente o Usuario no encontrado.',
   })
@@ -233,6 +236,10 @@ export class UsersController {
   @ApiResponse({
     status: 400,
     description: 'El usuario no pertenece al cliente especificado.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
   })
   @ApiResponse({
     status: 404,
@@ -299,6 +306,10 @@ export class UsersController {
     description: 'Cliente o Usuario no encontrado.',
   })
   @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
+  })
+  @ApiResponse({
     status: 500,
     description: 'Error interno del servidor.',
   })
@@ -347,6 +358,10 @@ export class UsersController {
     description: 'Lista de usuarios obtenida con exito',
   })
   @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
+  })
+  @ApiResponse({
     status: 404,
     description: 'Cliente no encontrado.',
   })
@@ -386,6 +401,10 @@ export class UsersController {
   @ApiResponse({
     status: 400,
     description: 'El usuario no pertenece al cliente especificado.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
   })
   @ApiResponse({
     status: 404,
@@ -434,11 +453,15 @@ export class UsersController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Usuario dado de baja exitosamente.',
+    description: 'Usuario dado de alta exitosamente.',
   })
   @ApiResponse({
     status: 400,
     description: 'El usuario no pertenece al cliente especificado.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
   })
   @ApiResponse({
     status: 404,
@@ -481,6 +504,24 @@ export class UsersController {
     description: 'Clave secreta proporcionada al cliente',
     required: false,
   })
+  @ApiParam({
+    name: 'idUsuario',
+    description: 'ID del usuario a buscar',
+    type: String,
+    example: 'User_01',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Usuario encontrado exitosamente.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Usuario no encontrado.',
+  })
   async getUsuario(
     @Req() req: any,
     @Param('idUsuario') idUsuario: string,
@@ -521,6 +562,32 @@ export class UsersController {
   })
   @ApiBody({
     type: ModifyUsuarioDTO
+  })
+  @ApiParam({
+    name: 'idUsuario',
+    description: 'ID del usuario a actualizar',
+    type: String,
+    example: 'User_01',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Usuario actualizado exitosamente.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'El usuario no pertenece al cliente especificado.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Api Key Invalida',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Usuario no encontrado.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Conflicto al actualizar el usuario.',
   })
   async updateUsuario(
     @Req() req: any,
