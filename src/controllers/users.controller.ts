@@ -374,7 +374,12 @@ export class UsersController {
 
     const respuesta = await this.usuarioService.getUsuariosClientes(idCliente, query);
     
-    return res.status(200).json(respuesta);
+    return res.status(200).json({
+      ...respuesta,
+      data: respuesta.data.map(
+        ({ contraseña, recuperacionTokenHash, intentosFallidosLogin, tipo, ...u }) => u,
+      ),
+    });
   }
 
   @Patch('/:idUsuario/baja')

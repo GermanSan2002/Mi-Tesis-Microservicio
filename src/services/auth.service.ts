@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -19,6 +20,7 @@ import { EstadosSesion } from '../entities/estadosSesiones.enum';
 import { EstadosEntidades } from '../entities/estadosEntidades';
 import { CambiarContraseñaDTO, RecuperarContraseñaSolicitudDTO } from '../dto/recuperarContraseñaDTO';
 import { Cliente } from '../entities/cliente.entity';
+import { Usuario } from '../entities/usuario.entity';
 
 dotenv.config();
 
@@ -140,6 +142,10 @@ export class AuthService {
         queryRunner.manager,
       );
 
+      await queryRunner.manager.update(
+        Usuario, { idUsuario: user.idUsuario }, { intentosFallidosLogin: 0 },
+      );
+
       // Si todo el circuito se completó con éxito, confirmamo los cambios físicos en la BD
       await queryRunner.commitTransaction();
 
@@ -225,6 +231,11 @@ export class AuthService {
     if (!usuarioRecuperar) {
       throw new NotFoundException("No existe un usuario con ese correo")
     }
+    if (!usuarioRecuperar.verificado ||
+        (usuarioRecuperar.estado === EstadosEntidades.BAJA &&
+        !usuarioRecuperar.bloqueadoPorSeguridad)) {
+      throw new BadRequestException('La cuenta no admite recuperación');
+    }
 
     //Obtener token de recuperacion de clave
     const token = this.tokenService.generateRecuperarToken(usuarioRecuperar)
@@ -245,8 +256,8 @@ export class AuthService {
 
     const contraseñaHash = await this.hashPassword(cambiarContraña.contraseña);
 
-    user.contraseña = contraseñaHash
-    user.estado = EstadosEntidades.ALTA
+    user.contraseña = contraseñaHash;
+    user.recuperacionTokenHash = "";
 
     // Obtener datos para la operacion de cierre de sesión
     const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
@@ -256,24 +267,37 @@ export class AuthService {
     await queryRunner.connect();
     await queryRunner.startTransaction();
     try {
-      //Registro la operacion de cambio de contraseña
+      const actual = await queryRunner.manager.findOne(Usuario, {
+        where: { idUsuario: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      // Rechaza el token si otra operación ya lo usó o anuló
+      if (!actual || actual.recuperacionTokenHash !== req.user.recuperacionTokenHash) {
+        throw new UnauthorizedException('Token de recuperación inválido');
+      }
+      if (!actual.verificado ||
+          (actual.estado === EstadosEntidades.BAJA && !actual.bloqueadoPorSeguridad)) {
+        throw new UnauthorizedException('La cuenta no admite recuperación');
+      }
+
+      actual.contraseña = contraseñaHash;
+      actual.estado = EstadosEntidades.ALTA;
+      actual.bloqueadoPorSeguridad = false;
+      actual.intentosFallidosLogin = 0;
+      actual.recuperacionTokenHash = '';
+
       await this.operacionService.create(
         {
-          idUsuario: user.idUsuario,
-          idCliente: user.idCliente,
+          idUsuario: actual.idUsuario,
+          idCliente: actual.idCliente,
           fechaRealizacion: new Date(),
           tipo: TipoOperacion.CAMBIAR_CONTRASENA,
-          metadatos: {
-            cliente: user.idCliente,
-            ipAddress: ipAddress,
-            userAgent: userAgent
-          },
+          metadatos: { cliente: actual.idCliente, ipAddress, userAgent },
         },
         queryRunner.manager,
       );
-
-      await this.usuarioService.saveUsuario(user, queryRunner.manager);
-      // Si todo el circuito se completó con éxito, confirmamo los cambios físicos en la BD
+      await this.usuarioService.saveUsuario(actual, queryRunner.manager);
+      await this.sesionService.revokeAllByUser(actual.idUsuario, queryRunner.manager);
       await queryRunner.commitTransaction();
     } catch (err) {
       await queryRunner.rollbackTransaction();

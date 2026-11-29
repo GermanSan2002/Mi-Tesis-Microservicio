@@ -7,7 +7,7 @@ export class Rol {
   @PrimaryGeneratedColumn('uuid')
   idRol: string;
 
-  @Column({ nullable: false })
+  @Column({ nullable: false, length: 36 })
   idCliente: string;
 
   @Column()

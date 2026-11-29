@@ -21,7 +21,7 @@ export const DataSourceConfig: DataSourceOptions = {
   password: configService.get<string>('DB_PASSWORD'),
   database: configService.get<string>('DB_DATABASE'),
   entities: [Cliente, Usuario, Sesion, Rol, Operacion, Parametro],
-  synchronize: false,
+  synchronize: true,
 };
 
 export const AppDS = new DataSource(DataSourceConfig);

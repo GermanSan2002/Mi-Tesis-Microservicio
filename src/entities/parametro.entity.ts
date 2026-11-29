@@ -9,7 +9,7 @@ export class Parametro {
     @PrimaryGeneratedColumn('uuid')
     idParametro: string;
 
-    @Column({ nullable: false })
+    @Column({ nullable: false, length: 36 })
     idCliente: string;
 
     @Column({ type: 'varchar', length: 100 })

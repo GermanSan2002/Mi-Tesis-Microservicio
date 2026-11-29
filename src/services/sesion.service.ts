@@ -190,6 +190,10 @@ export class SesionService {
       relations: ['usuario'],
     });
 
+    if (!idSesion || !idUsuario) {
+      throw new UnauthorizedException('Invalid session');
+    }
+    
     if (!sesion) {
       throw new UnauthorizedException('Session not found');
     }
@@ -207,5 +211,20 @@ export class SesionService {
     }
 
     return sesion;
+  }
+
+  async revokeAllByUser(idUsuario: string, manager?: EntityManager): Promise<void> {
+    if (!idUsuario) {
+      throw new UnauthorizedException('Invalid user');
+    }
+    const repo = this.getRepository(manager);
+    const sesiones = await repo.find({
+      where: { usuario: { idUsuario }, estado: EstadosSesion.ACTIVA },
+    });
+    for (const s of sesiones) {
+      s.estado = EstadosSesion.INVALIDA;
+      s.refreshTokenHash = '';
+    }
+    await repo.save(sesiones);
   }
 }

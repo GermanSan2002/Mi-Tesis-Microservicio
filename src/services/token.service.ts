@@ -6,6 +6,7 @@ import { Usuario } from '../entities/usuario.entity';
 import { SesionService } from './sesion.service';
 import { UsuarioService } from './usuario.service';
 import { TipoUsuario } from '../entities/tipo-usuario.enum';
+import * as crypto from 'crypto';
 
 export interface AccessTokenPayload {
   userId: string; // Basado en idUsuario de tu diagrama de clases
@@ -178,11 +179,20 @@ export class TokenService {
       }
 
       // Validar el estado de la sesión usando el manager transaccional activo
-      await this.sesionService.validateSession(
+      const sesion = await this.sesionService.validateSession(
         String(decoded.sesionId),
         String(decoded.userId),
         queryRunner.manager,
       );
+
+      const refreshHash = crypto
+        .createHash('sha256')
+        .update(refreshToken)
+        .digest('hex');
+
+      if (refreshHash !== sesion.refreshTokenHash) {
+        throw new UnauthorizedException('Invalid or expired refresh token');
+      }
 
       // Si todo el circuito de validación es correcto, confirmamos la transacción
       await queryRunner.commitTransaction();

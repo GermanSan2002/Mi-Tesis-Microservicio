@@ -23,7 +23,7 @@ export class Usuario {
   @PrimaryGeneratedColumn('uuid')
   idUsuario: string;
 
-  @Column({ nullable: false })
+  @Column({ nullable: false, length: 36 })
   idCliente: string;
   
   @Column()
@@ -46,6 +46,9 @@ export class Usuario {
 
   @Column({ type: 'int', default: 0 })
   intentosFallidosLogin: number;
+
+  @Column({ type: 'boolean', default: false })
+  bloqueadoPorSeguridad: boolean;
 
   @Column({nullable: true})
   recuperacionTokenHash: string

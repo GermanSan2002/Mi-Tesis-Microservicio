@@ -8,6 +8,7 @@ import { RolModule } from './rol.module';
 import { UsersController } from '../controllers/users.controller';
 import { OperacionModule } from './operacion.module';
 import { ParametroModule } from './parametro.module';
+import { SesionModule } from './sesion.module';
 
 @Module({
   imports: [
@@ -15,7 +16,8 @@ import { ParametroModule } from './parametro.module';
     ClienteModule,
     RolModule,
     OperacionModule,
-    ParametroModule
+    ParametroModule,
+    SesionModule,
   ],
   providers: [UsuarioService],
   controllers: [UsersController],

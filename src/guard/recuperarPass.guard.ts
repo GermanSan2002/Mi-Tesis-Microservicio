@@ -27,7 +27,11 @@ export class RecuperarPassGuard implements CanActivate {
         if(!UsuarioValido){
             throw new UnauthorizedException("Solicitud invalida para el usuario")
         }
-        
+
+        if (UsuarioValido.idCliente !== request.idCliente) {
+          throw new UnauthorizedException('Solicitud invalida para el cliente');
+        }
+
         request.usuarioId = payload.userId;
         request.user = UsuarioValido
 

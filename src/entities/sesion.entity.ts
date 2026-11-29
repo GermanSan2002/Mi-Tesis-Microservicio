@@ -17,7 +17,7 @@ export class Sesion {
   @PrimaryGeneratedColumn('uuid')
   idSesion: string;
 
-  @Column({ nullable: false })
+  @Column({ nullable: false, length: 36 })
   idUsuario: string;
 
   @Column({ type: 'timestamp' })

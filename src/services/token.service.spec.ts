@@ -7,6 +7,7 @@ import { TokenService, AccessTokenPayload, RefreshTokenPayload, RecuperarContras
 import { UsuarioService } from './usuario.service';
 import { SesionService } from './sesion.service';
 import { TipoUsuario } from '../entities/tipo-usuario.enum';
+import * as crypto from 'crypto';
 
 describe('TokenService', () => {
     let service: TokenService;
@@ -229,6 +230,10 @@ describe('TokenService', () => {
     // =========================================================================
     describe('refreshAccessToken', () => {
         const refreshToken = 'valid.refresh.token';
+        const validRefreshHash = crypto
+                .createHash('sha256')
+                .update(refreshToken)
+                .digest('hex');
 
         it('debe renovar el AccessToken exitosamente bajo una transacción', async () => {
             const decodedPayload: RefreshTokenPayload = {
@@ -241,10 +246,14 @@ describe('TokenService', () => {
                 idCliente: 'client-1',
                 cliente: { idCliente: 'client-1' }
             } as any;
+            const mockSesion = {
+                idSesion: 'sesion-1',
+                refreshTokenHash: validRefreshHash,
+            } as any;
 
             jwtService.verify.mockReturnValue(decodedPayload as never);
             usuarioService.findUsuarioById.mockResolvedValue(mockUser);
-            (sesionService.validateSession as jest.Mock).mockResolvedValue(undefined as never);
+            (sesionService.validateSession as jest.Mock).mockResolvedValue(mockSesion as never);
 
             // Simula la llamada interna a generateAccessToken
             jest.spyOn(service, 'generateAccessToken').mockReturnValue('new_access_token');
@@ -256,6 +265,7 @@ describe('TokenService', () => {
             expect(usuarioService.findUsuarioById).toHaveBeenCalledWith('user-1', queryRunner.manager);
             expect(sesionService.validateSession).toHaveBeenCalledWith('sesion-1', 'user-1', queryRunner.manager);
             expect(queryRunner.commitTransaction).toHaveBeenCalled();
+            expect(queryRunner.rollbackTransaction).not.toHaveBeenCalled();
             expect(queryRunner.release).toHaveBeenCalled();
             expect(newAccessToken).toBe('new_access_token');
         });

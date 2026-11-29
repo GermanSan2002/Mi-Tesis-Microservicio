@@ -17,6 +17,7 @@ import { TipoOperacion } from '../entities/tipo-operacion.enum';
 import { EstadosSesion } from '../entities/estadosSesiones.enum';
 import { Cliente } from '../entities/cliente.entity';
 import { createHash } from 'crypto';
+import { Usuario } from '../entities/usuario.entity';
 
 jest.mock('bcryptjs', () => ({
   hash: jest.fn(),
@@ -53,7 +54,10 @@ describe('AuthService', () => {
       commitTransaction: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
       rollbackTransaction: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
       release: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-      manager: {} as any,
+      manager: {
+        update: jest.fn(),
+        findOne: jest.fn(),
+      } as any,
     } as unknown as QueryRunner;
 
     dataSource = {
@@ -75,6 +79,7 @@ describe('AuthService', () => {
       updateRefreshTokenHash: jest.fn(),
       findById: jest.fn(),
       updateSesion: jest.fn(),
+      revokeAllByUser: jest.fn(),
     } as unknown as jest.Mocked<SesionService>;
 
     operacionService = {
@@ -355,7 +360,12 @@ describe('AuthService', () => {
     });
 
     it('debe generar y retornar el token de recuperación', async () => {
-      const mockUser = { idUsuario: 'user-1' } as any;
+      const mockUser = { 
+        idUsuario: 'user-1',
+        bloqueadoPorSeguridad: false,
+        estado: EstadosEntidades.ALTA,
+        verificado: true
+      } as any;
       usuarioService.findUsuarioByEmailAndCliente.mockResolvedValue(mockUser);
       tokenService.generateRecuperarToken.mockReturnValue('recovery_token');
 
@@ -378,6 +388,14 @@ describe('AuthService', () => {
    */
   describe('confirmarCambioContraseña', () => {
     const cambioDTO = { contraseña: 'newPassword123' };
+    const validTokenHash = 'hashed_recovery_token_123';
+
+    const mockReqConToken = {
+      ip: '127.0.0.1',
+      headers: { 'user-agent': 'jest-test' },
+      connection: { remoteAddress: '127.0.0.1' },
+      user: { recuperacionTokenHash: validTokenHash },
+    };
 
     it('debe lanzar NotFoundException si el usuario no existe', async () => {
       usuarioService.findUsuarioById.mockResolvedValue(null);
@@ -399,28 +417,56 @@ describe('AuthService', () => {
     });
 
     it('debe actualizar la contraseña y confirmar la transacción', async () => {
-      const mockUser = {
+      const mockUserPrevia = {
         idUsuario: 'user-1',
         idCliente: 'client-1',
         verificado: true,
       } as any;
 
-      usuarioService.findUsuarioById.mockResolvedValue(mockUser);
+      const mockUsuarioBloqueado = {
+        idUsuario: 'user-1',
+        idCliente: 'client-1',
+        verificado: true,
+        estado: EstadosEntidades.BAJA,
+        bloqueadoPorSeguridad: true,
+        intentosFallidosLogin: 5,
+        recuperacionTokenHash: validTokenHash,
+      } as any;
+
+      usuarioService.findUsuarioById.mockResolvedValue(mockUserPrevia);
       jest.spyOn(service, 'hashPassword').mockResolvedValue('new_hash');
+      (queryRunner.manager.findOne as jest.Mock).mockResolvedValue(mockUsuarioBloqueado as never);
+      (sesionService.revokeAllByUser as jest.Mock).mockResolvedValue(undefined as never);
 
-      await service.confirmarCambioContraseña('user-1', cambioDTO, mockReq);
+      await service.confirmarCambioContraseña('user-1', cambioDTO, mockReqConToken);
 
-      expect(mockUser.contraseña).toBe('new_hash');
-      expect(mockUser.estado).toBe(EstadosEntidades.ALTA);
+      expect(queryRunner.manager.findOne).toHaveBeenCalledWith(Usuario, {
+        where: { idUsuario: 'user-1' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(mockUsuarioBloqueado.contraseña).toBe('new_hash');
+      expect(mockUsuarioBloqueado.estado).toBe(EstadosEntidades.ALTA);
+      expect(mockUsuarioBloqueado.bloqueadoPorSeguridad).toBe(false);
+      expect(mockUsuarioBloqueado.intentosFallidosLogin).toBe(0);
+      expect(mockUsuarioBloqueado.recuperacionTokenHash).toBe('');
       expect(operacionService.create).toHaveBeenCalledWith(
-        expect.objectContaining({ tipo: TipoOperacion.CAMBIAR_CONTRASENA }),
+        expect.objectContaining({
+          idUsuario: 'user-1',
+          idCliente: 'client-1',
+          tipo: TipoOperacion.CAMBIAR_CONTRASENA,
+        }),
         queryRunner.manager,
       );
       expect(usuarioService.saveUsuario).toHaveBeenCalledWith(
-        mockUser,
-        queryRunner.manager
+        mockUsuarioBloqueado,
+        queryRunner.manager,
+      );
+      expect(sesionService.revokeAllByUser).toHaveBeenCalledWith(
+        'user-1',
+        queryRunner.manager,
       );
       expect(queryRunner.commitTransaction).toHaveBeenCalled();
+      expect(queryRunner.rollbackTransaction).not.toHaveBeenCalled();
       expect(queryRunner.release).toHaveBeenCalled();
     });
   });

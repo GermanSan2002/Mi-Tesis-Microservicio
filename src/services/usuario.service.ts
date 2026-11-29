@@ -12,7 +12,7 @@ import { DataSource, EntityManager, FindOptionsWhere, ILike, In, Repository } fr
 import * as bcrypt from 'bcryptjs';
 import * as dotenv from 'dotenv';
 import { CreateUsuarioDTO, ModifyUsuarioDTO } from '../dto/usuarioDTO';
-import { ClienteService } from './cliente.service';
+import * as crypto from 'crypto';
 import { TipoUsuario } from '../entities/tipo-usuario.enum';
 import { Rol } from '../entities/rol.entity';
 import { RolService } from './rol.service';
@@ -22,6 +22,7 @@ import { EstadosEntidades } from '../entities/estadosEntidades';
 import { Cliente } from '../entities/cliente.entity';
 import { PaginatedUsuarioQuery } from '../controllers/users.controller';
 import { ParametroService } from './parametro.service';
+import { SesionService } from './sesion.service';
 
 dotenv.config();
 
@@ -45,11 +46,16 @@ export class UsuarioService {
     private readonly rolService: RolService,
     private readonly operacionService: OperacionService,
     private readonly parametroService: ParametroService,
+    private readonly sesionService: SesionService,
     private readonly dataSource: DataSource,
   ) { }
 
   private async hashPassword(password: string): Promise<string> {
     return bcrypt.hash(password, saltRounds);
+  }
+
+  private hashRecoveryToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
   }
 
   async comparePassword(
@@ -187,12 +193,18 @@ export class UsuarioService {
 
     if (updateUsuario.estado !== undefined) {
       existingUser.estado = updateUsuario.estado;
+      existingUser.bloqueadoPorSeguridad = false;
+      existingUser.intentosFallidosLogin = 0;
     }
 
     if (updateUsuario.parametros !== undefined) {
       await this.parametroService.verifyParametros(updateUsuario.parametros, cliente.idCliente);
       existingUser.parametros = updateUsuario.parametros;
     }
+
+    const revocar = updateUsuario.contraseña !== undefined ||
+    updateUsuario.estado === EstadosEntidades.BAJA;
+    if (revocar) existingUser.recuperacionTokenHash = '';
 
     // Obtener datos para la operacion de actualización de usuario
     const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
@@ -206,6 +218,9 @@ export class UsuarioService {
     try {
       //  Guardar el usuario usando el manager de la transacción
       const usuario = await queryRunner.manager.save(Usuario, existingUser);
+      if (revocar) {
+        await this.sesionService.revokeAllByUser(usuario.idUsuario, queryRunner.manager);
+      }
 
       // Registrar la auditoría pasándole el manager de la transacción activa
       await this.operacionService.create(
@@ -474,6 +489,9 @@ export class UsuarioService {
       const repositorio = this.getRepository(queryRunner.manager);
 
       usuario.estado = EstadosEntidades.ALTA;
+      usuario.bloqueadoPorSeguridad = false;
+      usuario.intentosFallidosLogin = 0;
+      usuario.recuperacionTokenHash = '';
 
       await this.operacionService.create(
         {
@@ -508,8 +526,8 @@ export class UsuarioService {
     if (!usuario) {
       throw new NotFoundException("Usuario no encontrado")
     }
-    if (usuario.estado == EstadosEntidades.BAJA) {
-      throw new BadRequestException("Usuario ya dado de baja");
+    if (usuario.estado === EstadosEntidades.BAJA && !usuario.bloqueadoPorSeguridad) {
+      throw new BadRequestException('Usuario ya dado de baja');
     }
 
     const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
@@ -523,6 +541,8 @@ export class UsuarioService {
       const repositorio = this.getRepository(queryRunner.manager);
 
       usuario.estado = EstadosEntidades.BAJA;
+      usuario.bloqueadoPorSeguridad = false;
+      usuario.recuperacionTokenHash = '';
 
       await this.operacionService.create(
         {
@@ -540,6 +560,8 @@ export class UsuarioService {
       );
 
       const usuarioGuardado = await repositorio.save(usuario);
+      await this.sesionService.revokeAllByUser(usuario.idUsuario, queryRunner.manager);
+
       await queryRunner.commitTransaction();
 
       return usuarioGuardado;
@@ -553,22 +575,6 @@ export class UsuarioService {
   }
 
   async registrarLoginFallido(usuario: Usuario, req: any): Promise<Usuario> {
-    let mensajeRegistro: string;
-    if (usuario.verificado) {
-      mensajeRegistro = "Contraseña incorrecta";
-      usuario.intentosFallidosLogin++;
-    } else if (usuario.estado === EstadosEntidades.BAJA) {
-      mensajeRegistro = "Usuario dado de baja";
-      usuario.intentosFallidosLogin++;
-    }
-    mensajeRegistro = "Usuario no verificado";
-
-    if (usuario.intentosFallidosLogin >= 3 && usuario.estado === EstadosEntidades.ALTA) {
-      usuario.estado = EstadosEntidades.BAJA;
-      usuario.intentosFallidosLogin = 0;
-    }
-
-    // Obtener datos para la operacion de inicio de sesión
     const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress;
     const userAgent = req.headers['user-agent'] || 'Unknown';
 
@@ -577,46 +583,53 @@ export class UsuarioService {
     await queryRunner.startTransaction();
 
     try {
-      const repositorio = this.getRepository(queryRunner.manager);
+      const repo = this.getRepository(queryRunner.manager);
+      // Bloquea la fila para que los intentos simultáneos no se pisen
+      const actual = await repo.findOne({
+        where: { idUsuario: usuario.idUsuario },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!actual) throw new NotFoundException('User not found');
 
-      await this.operacionService.create(
-        {
-          idUsuario: usuario.idUsuario,
-          idCliente: usuario.cliente.idCliente,
-          fechaRealizacion: new Date(),
-          tipo: TipoOperacion.INICIAR_SESION_FAIL,
-          metadatos: {
-            motivo: mensajeRegistro,
-            ipAddress: ipAddress,
-            userAgent: userAgent
-          },
-        },
-        queryRunner.manager,
-      );
-
-      if (usuario.estado == EstadosEntidades.BAJA) {
-        await this.operacionService.create(
-          {
-            idUsuario: usuario.idUsuario,
-            idCliente: usuario.cliente.idCliente,
-            fechaRealizacion: new Date(),
-            tipo: TipoOperacion.DAR_BAJA_USUARIO,
-            metadatos: {
-              motivo: 'Intentos de sesion fallidos consecutivos. Bloqueo de seguridad',
-              ipAddress: ipAddress,
-              userAgent: userAgent
-            },
-          },
-          queryRunner.manager
-        );
+      let motivo: string;
+      let nuevoBloqueo = false;
+      if (actual.estado === EstadosEntidades.BAJA) {
+        motivo = 'Usuario dado de baja';
+      } else if (!actual.verificado) {
+        motivo = 'Usuario no verificado';
+      } else {
+        motivo = 'Contraseña incorrecta';
+        actual.intentosFallidosLogin++;
+        if (actual.intentosFallidosLogin >= 3) {
+          actual.estado = EstadosEntidades.BAJA;
+          actual.bloqueadoPorSeguridad = true;
+          actual.intentosFallidosLogin = 0;
+          nuevoBloqueo = true;
+        }
       }
 
-      await repositorio.save(usuario);
+      const registrar = (tipo: TipoOperacion, detalle: string) =>
+        this.operacionService.create(
+          {
+            idUsuario: actual.idUsuario,
+            idCliente: actual.idCliente,
+            fechaRealizacion: new Date(),
+            tipo,
+            metadatos: { motivo: detalle, ipAddress, userAgent },
+          },
+          queryRunner.manager,
+        );
 
-      return usuario;
+      await registrar(TipoOperacion.INICIAR_SESION_FAIL, motivo);
+      if (nuevoBloqueo) {
+        await registrar(TipoOperacion.DAR_BAJA_USUARIO, 'Bloqueo de seguridad por intentos fallidos');
+      }
+
+      await repo.save(actual);
+      await queryRunner.commitTransaction();
+      return actual;
     } catch (err) {
       await queryRunner.rollbackTransaction();
-
       throw new InternalServerErrorException('Could not update user');
     } finally {
       await queryRunner.release();
@@ -624,7 +637,7 @@ export class UsuarioService {
   }
 
   async solicitudCambioContraseña(usuario: Usuario, token: string, req: any): Promise<void> {
-    const hashToken = await this.hashPassword(token);
+    const hashToken = this.hashRecoveryToken(token);
 
     usuario.recuperacionTokenHash = hashToken;
 
@@ -671,7 +684,7 @@ export class UsuarioService {
       throw new NotFoundException("No se encontro el usaurio de la solicitud");
     }
 
-    const tokenValido = await this.comparePassword(token, usuario.recuperacionTokenHash);
+    const tokenValido =  !!usuario.recuperacionTokenHash && this.hashRecoveryToken(token) === usuario.recuperacionTokenHash;
 
     if (!tokenValido) {
       throw new UnauthorizedException("El token proporcionado no es valido")

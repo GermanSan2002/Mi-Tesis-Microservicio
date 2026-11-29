@@ -8,10 +8,10 @@ export class Operacion {
   @PrimaryGeneratedColumn('uuid')
   idOperacion: string;
 
-  @Column({ nullable: true })
+  @Column({ nullable: true, length: 36 })
   idUsuario?: string | null;
 
-  @Column({ nullable: false })
+  @Column({ nullable: false, length: 36 })
   idCliente: string;
 
   @Column({ type: 'timestamp' })

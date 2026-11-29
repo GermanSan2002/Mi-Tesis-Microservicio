@@ -16,6 +16,7 @@ import { Usuario } from '../entities/usuario.entity';
 import { Cliente } from '../entities/cliente.entity';
 import { TipoOperacion } from '../entities/tipo-operacion.enum';
 import { ParametroService } from './parametro.service';
+import { SesionService } from './sesion.service';
 
 jest.mock('bcryptjs', () => ({
   hash: jest.fn(),
@@ -28,6 +29,7 @@ describe('UsuarioService', () => {
   let rolService: jest.Mocked<RolService>;
   let operacionService: jest.Mocked<OperacionService>;
   let clienteService: jest.Mocked<ClienteService>;
+  let sesionService: jest.Mocked<SesionService>;
   let dataSource: jest.Mocked<DataSource>;
   let queryRunner: jest.Mocked<QueryRunner>;
 
@@ -80,6 +82,10 @@ describe('UsuarioService', () => {
       verifyParametros: jest.fn(),
     } as unknown as jest.Mocked<ParametroService>;
 
+    sesionService = {
+      revokeAllByUser: jest.fn(),
+    } as unknown as jest.Mocked<SesionService>;
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsuarioService,
@@ -91,6 +97,7 @@ describe('UsuarioService', () => {
         { provide: OperacionService, useValue: operacionService },
         { provide: ClienteService, useValue: clienteService },
         { provide: ParametroService, useValue: parametroService },
+        { provide: SesionService, useValue: sesionService },
         { provide: DataSource, useValue: dataSource },
       ],
     }).compile();
